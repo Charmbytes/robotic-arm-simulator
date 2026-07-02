@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>arm-sim — Robotic Arm Simulator</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <header>
+    <h1>arm-sim</h1>
+    <p class="subtitle">Planar robotic arm motion simulator — forward &amp; inverse kinematics</p>
+  </header>
+
+  <main>
+    <section class="canvas-panel">
+      <canvas id="arm-canvas" width="600" height="500"></canvas>
+      <p class="hint">Click anywhere on the canvas to send the end effector there (inverse kinematics).</p>
+    </section>
+
+    <section class="controls-panel">
+      <h2>Joint Angles</h2>
+      <div id="joint-sliders"></div>
+
+      <h2>Status</h2>
+      <div id="status">
+        <p>End effector: <span id="ee-pos">(0.00, 0.00)</span></p>
+        <p>IK converged: <span id="ik-status">—</span></p>
+      </div>
+    </section>
+  </main>
+
+  <script id="default-links" type="application/json">{{ default_links }}</script>
+  <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>
