@@ -78,3 +78,104 @@ function drawArm(points, target) {
     ctx.stroke();
   }
 }
+
+// ---------------------------------------------------------------------
+// Application state + interaction wiring
+// ---------------------------------------------------------------------
+
+const linkLengths = JSON.parse(document.getElementById("default-links").textContent);
+let jointAngles = linkLengths.map(() => 0);
+let lastTarget = null;
+
+const slidersContainer = document.getElementById("joint-sliders");
+const eePosLabel = document.getElementById("ee-pos");
+const ikStatusLabel = document.getElementById("ik-status");
+
+function buildSliders() {
+  slidersContainer.innerHTML = "";
+  linkLengths.forEach((_, i) => {
+    const row = document.createElement("div");
+    row.className = "joint-row";
+
+    const label = document.createElement("label");
+    const nameSpan = document.createElement("span");
+    nameSpan.textContent = `Joint ${i + 1}`;
+    const valueSpan = document.createElement("span");
+    valueSpan.id = `joint-value-${i}`;
+    valueSpan.textContent = "0°";
+    label.appendChild(nameSpan);
+    label.appendChild(valueSpan);
+
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.min = "-180";
+    slider.max = "180";
+    slider.value = "0";
+    slider.addEventListener("input", () => {
+      jointAngles[i] = (parseFloat(slider.value) * Math.PI) / 180;
+      valueSpan.textContent = `${slider.value}°`;
+      renderFromLocalState();
+    });
+
+    row.appendChild(label);
+    row.appendChild(slider);
+    slidersContainer.appendChild(row);
+  });
+}
+
+function syncSlidersToAngles() {
+  jointAngles.forEach((angle, i) => {
+    const slider = slidersContainer.children[i].querySelector("input");
+    const valueSpan = document.getElementById(`joint-value-${i}`);
+    const deg = Math.round((angle * 180) / Math.PI);
+    slider.value = String(deg);
+    valueSpan.textContent = `${deg}°`;
+  });
+}
+
+async function renderFromLocalState() {
+  const res = await fetch("/api/forward", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ link_lengths: linkLengths, joint_angles: jointAngles }),
+  });
+  const data = await res.json();
+  drawArm(data.points, lastTarget);
+  const [ex, ey] = data.points[data.points.length - 1];
+  eePosLabel.textContent = `(${ex.toFixed(2)}, ${ey.toFixed(2)})`;
+}
+
+async function sendToTarget(worldX, worldY) {
+  lastTarget = [worldX, worldY];
+  const res = await fetch("/api/inverse", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      link_lengths: linkLengths,
+      joint_angles: jointAngles,
+      target: [worldX, worldY],
+    }),
+  });
+  const data = await res.json();
+  if (data.error) {
+    ikStatusLabel.textContent = `error: ${data.error}`;
+    return;
+  }
+  jointAngles = data.joint_angles;
+  syncSlidersToAngles();
+  drawArm(data.points, lastTarget);
+  ikStatusLabel.textContent = data.converged ? "yes" : "no (target out of reach)";
+  const [ex, ey] = data.points[data.points.length - 1];
+  eePosLabel.textContent = `(${ex.toFixed(2)}, ${ey.toFixed(2)})`;
+}
+
+canvas.addEventListener("click", (event) => {
+  const rect = canvas.getBoundingClientRect();
+  const sx = event.clientX - rect.left;
+  const sy = event.clientY - rect.top;
+  const [wx, wy] = screenToWorld(sx, sy);
+  sendToTarget(wx, wy);
+});
+
+buildSliders();
+renderFromLocalState();
