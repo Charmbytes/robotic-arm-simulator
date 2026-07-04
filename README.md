@@ -14,8 +14,13 @@ kinematics interactively with no physical hardware required.
 - **Interactive web UI**: drag joint sliders to pose the arm manually, or
   click anywhere on the canvas to have the end effector solve its way
   there.
-- Clean separation between the math (`arm_sim/kinematics.py`, fully unit
-  tested) and the Flask API/UI layer.
+- **Full 3D mode** (`/3d`): a 4-DOF arm defined by standard
+  Denavit-Hartenberg parameters, rendered with Three.js. Orbit the camera
+  freely and click anywhere on the ground grid to drive the end effector
+  there via a damped least-squares Jacobian IK solver.
+- Clean separation between the math (`arm_sim/kinematics.py` and
+  `arm_sim/kinematics3d.py`, fully unit tested) and the Flask API/UI
+  layer.
 
 ## Project structure
 
@@ -23,15 +28,20 @@ kinematics interactively with no physical hardware required.
 arm-sim/
 ├── arm_sim/
 │   ├── __init__.py
-│   └── kinematics.py      # ArmChain: forward_kinematics(), inverse_kinematics()
+│   ├── kinematics.py       # 2D ArmChain: FK + CCD-based IK
+│   └── kinematics3d.py     # 3D ArmChain3D: DH-parameter FK + damped least-squares IK
 ├── tests/
-│   └── test_kinematics.py
+│   ├── test_kinematics.py
+│   └── test_kinematics3d.py
 ├── templates/
-│   └── index.html
+│   ├── index.html          # 2D canvas UI
+│   └── index3d.html        # 3D Three.js UI
 ├── static/
 │   ├── css/style.css
-│   └── js/main.js         # canvas rendering + slider/click interaction
-├── app.py                 # Flask app + /api/forward, /api/inverse
+│   └── js/
+│       ├── main.js         # 2D canvas rendering + interaction
+│       └── main3d.js       # 3D Three.js rendering + interaction
+├── app.py                  # Flask app: /api/forward, /api/inverse, /api/forward3d, /api/inverse3d
 ├── requirements.txt
 └── LICENSE
 ```
@@ -69,17 +79,33 @@ converges quickly for most reachable targets. If a target is outside the
 arm's total reach, the solver instead points the whole arm straight at it
 and reports non-convergence, rather than leaving it in an arbitrary pose.
 
+## How the 3D kinematics work
+
+The 3D arm (`/3d`) is defined using standard **Denavit-Hartenberg (DH)
+parameters** — the same convention used to describe real industrial
+robot geometry (`a`, `alpha`, `d`, `theta` per joint). Forward kinematics
+chains together each joint's 4x4 homogeneous transform to find every
+joint's position in space.
+
+Inverse kinematics uses a **damped least-squares (Levenberg-Marquardt
+style) Jacobian solver**: a numerical (finite-difference) Jacobian maps
+small joint changes to small end-effector movements, and each iteration
+takes a damped step toward the target. The damping term keeps the solver
+stable near singularities (e.g. a fully outstretched arm), where CCD's
+plane-based geometry no longer generalizes but a plain Jacobian inverse
+would blow up.
+
 ## Extending it
 
 Ideas for going further:
-- 3D kinematics (add a second rotation axis per joint, or a full
-  Denavit–Hartenberg parameterization)
 - Joint angle limits (physical servos usually can't do a full ±180°)
 - Collision/self-intersection checks
 - Path playback: record a sequence of target points and animate the arm
   moving through them
-- Swap CCD for a Jacobian-transpose or damped least-squares IK solver for
-  smoother convergence
+- Smoothed motion (ease-in/out interpolation between poses) instead of
+  snapping instantly
+- Analytical (closed-form) Jacobian for the 3D arm instead of finite
+  differences, for faster IK on more complex chains
 
 ## License
 
