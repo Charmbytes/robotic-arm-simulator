@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>arm-sim — 3D Robotic Arm Simulator</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <style>
+    #viewer-container { width: 640px; height: 520px; border-radius: 8px; overflow: hidden; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>arm-sim — 3D</h1>
+    <p class="subtitle">4-DOF arm defined by Denavit-Hartenberg parameters — drag to orbit the camera</p>
+    <p class="subtitle"><a href="/">← Back to 2D version</a></p>
+  </header>
+
+  <main>
+    <section class="canvas-panel">
+      <div id="viewer-container"></div>
+      <p class="hint">Click a point on the ground grid to send the end effector there (inverse kinematics).</p>
+    </section>
+
+    <section class="controls-panel">
+      <h2>Joint Angles</h2>
+      <div id="joint-sliders"></div>
+
+      <h2>Status</h2>
+      <div id="status">
+        <p>End effector: <span id="ee-pos">(0.00, 0.00, 0.00)</span></p>
+        <p>IK converged: <span id="ik-status">—</span></p>
+      </div>
+    </section>
+  </main>
+
+  <script id="default-links" type="application/json">{{ default_links | tojson }}</script>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module" src="{{ url_for('static', filename='js/main3d.js') }}"></script>
+</body>
+</html>

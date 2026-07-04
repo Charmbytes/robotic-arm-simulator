@@ -33,6 +33,15 @@ header h1 {
   font-size: 14px;
 }
 
+.subtitle a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.subtitle a:hover {
+  text-decoration: underline;
+}
+
 main {
   display: flex;
   gap: 24px;
