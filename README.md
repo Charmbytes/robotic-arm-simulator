@@ -1,4 +1,4 @@
-# arm-sim
+# Robotic Arm Simulator
 
 A robotic arm motion simulator: a Python kinematics engine paired with a
 browser-based visualization, so you can explore forward and inverse
