@@ -11,6 +11,7 @@ from __future__ import annotations
 from flask import Flask, jsonify, render_template, request
 
 from arm_sim.kinematics import ArmChain
+from arm_sim.kinematics3d import DHLink, default_arm_4dof
 
 app = Flask(__name__)
 
@@ -57,6 +58,79 @@ def inverse():
 
     try:
         arm = ArmChain(link_lengths=link_lengths, joint_angles=joint_angles)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    angles, converged = arm.inverse_kinematics(tuple(target))
+
+    return jsonify(
+        {
+            "points": arm.forward_kinematics(),
+            "joint_angles": angles,
+            "converged": converged,
+        }
+    )
+
+
+@app.route("/3d")
+def index_3d():
+    default_links = [
+        {"a": link.a, "alpha": link.alpha, "d": link.d, "theta_offset": link.theta_offset}
+        for link in default_arm_4dof().links
+    ]
+    return render_template("index3d.html", default_links=default_links)
+
+
+def _build_arm_3d(data: dict):
+    dh_links_data = data.get("dh_links")
+    if dh_links_data:
+        links = [
+            DHLink(
+                a=l.get("a", 0.0),
+                alpha=l.get("alpha", 0.0),
+                d=l.get("d", 0.0),
+                theta_offset=l.get("theta_offset", 0.0),
+            )
+            for l in dh_links_data
+        ]
+    else:
+        links = default_arm_4dof().links
+
+    joint_angles = data.get("joint_angles", [0.0] * len(links))
+    from arm_sim.kinematics3d import ArmChain3D
+
+    return ArmChain3D(links=links, joint_angles=joint_angles)
+
+
+@app.route("/api/forward3d", methods=["POST"])
+def forward_3d():
+    """
+    Request body: { "joint_angles": [..], "dh_links": [optional] }
+    Response: { "points": [[x, y, z], ...] }
+    """
+    data = request.get_json(force=True)
+    try:
+        arm = _build_arm_3d(data)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    return jsonify({"points": arm.forward_kinematics()})
+
+
+@app.route("/api/inverse3d", methods=["POST"])
+def inverse_3d():
+    """
+    Request body:
+      { "joint_angles": [..], "target": [x, y, z], "dh_links": [optional] }
+    Response: { "points": [...], "joint_angles": [...], "converged": bool }
+    """
+    data = request.get_json(force=True)
+    target = data.get("target")
+    if target is None or len(target) != 3:
+        return jsonify({"error": "target must be an [x, y, z] triple"}), 400
+
+    try:
+        arm = _build_arm_3d(data)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
 
