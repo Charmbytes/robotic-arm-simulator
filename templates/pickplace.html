@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Robotic Arm Simulator — Pick and Place</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <style>
+    #viewer-container { width: 640px; height: 520px; border-radius: 8px; overflow: hidden; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Robotic Arm Simulator — Pick and Place</h1>
+    <p class="subtitle">Drive the arm with the joystick, close the gripper on a crate, and drop it in the bin</p>
+    <p class="subtitle"><a href="/3d">← Back to 3D arm</a></p>
+  </header>
+
+  <main>
+    <section class="canvas-panel">
+      <div id="viewer-container"></div>
+      <p class="hint">Jog the arm over a crate, lower the gripper, close it, then drive to the bin and open the gripper.</p>
+    </section>
+
+    <section class="controls-panel">
+      <h2>Joystick</h2>
+      <div class="jog-panel">
+        <div id="joystick" class="joystick-container"></div>
+        <div class="jog-buttons">
+          <button id="jog-up" class="jog-button" type="button">▲ Up</button>
+          <button id="jog-down" class="jog-button" type="button">▼ Down</button>
+          <button id="jog-grip" class="jog-button jog-grip" type="button">Gripper: Open</button>
+        </div>
+      </div>
+
+      <h2>Simulation</h2>
+      <div id="sim-status" class="sim-status">
+        <p>Holding: <span id="held-label">nothing</span></p>
+        <p>Crates placed: <span class="score" id="score-label">0</span> / <span id="total-label">0</span></p>
+      </div>
+
+      <h2>Status</h2>
+      <div id="status">
+        <p>End effector: <span id="ee-pos">(0.00, 0.00, 0.00)</span></p>
+        <p>IK converged: <span id="ik-status">—</span></p>
+      </div>
+    </section>
+  </main>
+
+  <script id="default-links" type="application/json">{{ default_links | tojson }}</script>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module" src="{{ url_for('static', filename='js/pickplace.js') }}"></script>
+</body>
+</html>
