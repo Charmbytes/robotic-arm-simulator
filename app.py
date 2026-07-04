@@ -81,6 +81,15 @@ def index_3d():
     return render_template("index3d.html", default_links=default_links)
 
 
+@app.route("/pickplace")
+def pickplace():
+    default_links = [
+        {"a": link.a, "alpha": link.alpha, "d": link.d, "theta_offset": link.theta_offset}
+        for link in default_arm_4dof().links
+    ]
+    return render_template("pickplace.html", default_links=default_links)
+
+
 def _build_arm_3d(data: dict):
     dh_links_data = data.get("dh_links")
     if dh_links_data:
