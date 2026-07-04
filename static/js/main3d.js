@@ -1,94 +1,12 @@
-// arm-sim 3D front end: Three.js scene setup, arm mesh rendering, and
-// slider / click-to-target interaction.
+// arm-sim 3D front end: realistic arm rendering (armViewer.js), joystick
+// jogging (jogController.js), joint sliders, and click-to-target IK.
 
-import * as THREE from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { createArmViewer } from "./armViewer.js";
+import { createJogController } from "./jogController.js";
+import { forwardKinematics, inverseKinematics } from "./arm3dApi.js";
 
 const container = document.getElementById("viewer-container");
-const WIDTH = 640;
-const HEIGHT = 520;
-
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0a0e17);
-
-const camera = new THREE.PerspectiveCamera(50, WIDTH / HEIGHT, 0.1, 100);
-camera.position.set(5, 4, 6);
-
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setSize(WIDTH, HEIGHT);
-container.appendChild(renderer.domElement);
-
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, 1, 0);
-controls.enableDamping = true;
-
-scene.add(new THREE.AmbientLight(0xffffff, 0.6));
-const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
-dirLight.position.set(5, 8, 5);
-scene.add(dirLight);
-
-// Ground grid doubles as the click-to-target plane.
-const grid = new THREE.GridHelper(10, 20, 0x2b7f76, 0x1a2133);
-scene.add(grid);
-const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-
-// ---------------------------------------------------------------------
-// Arm mesh: rebuilt each time the joint configuration changes.
-// ---------------------------------------------------------------------
-
-const jointMaterial = new THREE.MeshStandardMaterial({ color: 0xe6e9f0 });
-const linkMaterial = new THREE.MeshStandardMaterial({ color: 0x4fd1c5 });
-const targetMaterial = new THREE.MeshStandardMaterial({ color: 0xf56565 });
-
-let armGroup = new THREE.Group();
-scene.add(armGroup);
-let targetMesh = null;
-
-function rebuildArm(points) {
-  scene.remove(armGroup);
-  armGroup = new THREE.Group();
-
-  points.forEach(([x, y, z]) => {
-    const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.08, 16, 16), jointMaterial);
-    sphere.position.set(x, z, y); // swap y/z: kinematics uses z-up, three.js uses y-up
-    armGroup.add(sphere);
-  });
-
-  for (let i = 0; i < points.length - 1; i++) {
-    const [x1, y1, z1] = points[i];
-    const [x2, y2, z2] = points[i + 1];
-    const start = new THREE.Vector3(x1, z1, y1);
-    const end = new THREE.Vector3(x2, z2, y2);
-    const length = start.distanceTo(end);
-
-    const cylinder = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.05, 0.05, length, 12),
-      linkMaterial
-    );
-    cylinder.position.copy(start).lerp(end, 0.5);
-    cylinder.lookAt(end);
-    cylinder.rotateX(Math.PI / 2);
-    armGroup.add(cylinder);
-  }
-
-  scene.add(armGroup);
-}
-
-function setTargetMarker(target) {
-  if (targetMesh) scene.remove(targetMesh);
-  if (!target) return;
-  const [x, y, z] = target;
-  targetMesh = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 12), targetMaterial);
-  targetMesh.position.set(x, z, y);
-  scene.add(targetMesh);
-}
-
-function animate() {
-  requestAnimationFrame(animate);
-  controls.update();
-  renderer.render(scene, camera);
-}
-animate();
+const viewer = createArmViewer(container, { width: 640, height: 520 });
 
 // ---------------------------------------------------------------------
 // Application state + interaction wiring
@@ -97,6 +15,7 @@ animate();
 const dhLinks = JSON.parse(document.getElementById("default-links").textContent);
 let jointAngles = dhLinks.map(() => 0);
 let lastTarget = null;
+let gripperOpen = 1;
 
 const slidersContainer = document.getElementById("joint-sliders");
 const eePosLabel = document.getElementById("ee-pos");
@@ -146,55 +65,77 @@ function syncSlidersToAngles() {
   });
 }
 
-async function renderFromLocalState() {
-  const res = await fetch("/api/forward3d", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ dh_links: dhLinks, joint_angles: jointAngles }),
-  });
-  const data = await res.json();
-  rebuildArm(data.points);
-  setTargetMarker(lastTarget);
-  const [ex, ey, ez] = data.points[data.points.length - 1];
+let lastPoints = null;
+
+function updateStatus(points) {
+  lastPoints = points;
+  viewer.rebuildArm(points, gripperOpen);
+  viewer.setTargetMarker(lastTarget);
+  const [ex, ey, ez] = points[points.length - 1];
   eePosLabel.textContent = `(${ex.toFixed(2)}, ${ey.toFixed(2)}, ${ez.toFixed(2)})`;
+  return [ex, ey, ez];
+}
+
+async function renderFromLocalState() {
+  const data = await forwardKinematics(dhLinks, jointAngles);
+  const ee = updateStatus(data.points);
+  jog.setTarget(ee);
 }
 
 async function sendToTarget(x, y, z) {
   lastTarget = [x, y, z];
-  const res = await fetch("/api/inverse3d", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ dh_links: dhLinks, joint_angles: jointAngles, target: [x, y, z] }),
-  });
-  const data = await res.json();
+  const data = await inverseKinematics(dhLinks, jointAngles, [x, y, z]);
   if (data.error) {
     ikStatusLabel.textContent = `error: ${data.error}`;
-    return;
+    return null;
   }
   jointAngles = data.joint_angles;
   syncSlidersToAngles();
-  rebuildArm(data.points);
-  setTargetMarker(lastTarget);
+  updateStatus(data.points);
   ikStatusLabel.textContent = data.converged ? "yes" : "no (target out of reach)";
-  const [ex, ey, ez] = data.points[data.points.length - 1];
-  eePosLabel.textContent = `(${ex.toFixed(2)}, ${ey.toFixed(2)}, ${ez.toFixed(2)})`;
+  return data.points;
 }
 
-const raycaster = new THREE.Raycaster();
-const pointer = new THREE.Vector2();
-
-renderer.domElement.addEventListener("click", (event) => {
-  const rect = renderer.domElement.getBoundingClientRect();
-  pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-  pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-
-  raycaster.setFromCamera(pointer, camera);
-  const hit = new THREE.Vector3();
-  const didHit = raycaster.ray.intersectPlane(groundPlane, hit);
-  if (didHit) {
+viewer.renderer.domElement.addEventListener("click", async (event) => {
+  const hit = viewer.raycastGround(event);
+  if (hit) {
     // Lift the target slightly above the ground plane so it's a
     // reachable, visible point rather than sitting exactly at z=0.
-    sendToTarget(hit.x, hit.z, 0.5);
+    const points = await sendToTarget(hit.x, hit.z, 0.5);
+    // Resync the jog controller's internal target to where the arm
+    // actually ended up, so the next joystick nudge continues from
+    // reality instead of jumping from a stale pre-click position. Only
+    // done here (not inside sendToTarget) so jog-driven calls don't
+    // fight their own continuously-incrementing target.
+    if (points) jog.setTarget(points[points.length - 1]);
+  }
+});
+
+// ---------------------------------------------------------------------
+// Joystick jogging
+// ---------------------------------------------------------------------
+
+const jog = createJogController({
+  joystickContainer: document.getElementById("joystick"),
+  upButton: document.getElementById("jog-up"),
+  downButton: document.getElementById("jog-down"),
+  gripButton: document.getElementById("jog-grip"),
+  initialTarget: [2.0, 0.0, 1.0],
+  onGripChange: (open) => {
+    gripperOpen = open ? 1 : 0;
+    if (lastPoints) viewer.rebuildArm(lastPoints, gripperOpen);
+  },
+});
+
+const JOG_INTERVAL = 1 / 15; // send IK requests at ~15Hz while jogging
+let jogAccumulator = 0;
+
+viewer.addUpdateCallback((dt) => {
+  const { target, jogging } = jog.update(dt);
+  jogAccumulator += dt;
+  if (jogging && jogAccumulator >= JOG_INTERVAL) {
+    jogAccumulator = 0;
+    sendToTarget(target[0], target[1], target[2]);
   }
 });
 
